@@ -1,0 +1,110 @@
+services:
+
+  # ─── PROXY INVERSO ────────────────────────────────────────────────────────
+  nginx-proxy:
+    image: nginxproxy/nginx-proxy:1.6
+    container_name: nginx-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /var/run/docker.sock:/tmp/docker.sock:ro
+      - vhost:/etc/nginx/vhost.d
+      - html:/usr/share/nginx/html
+      - ./nginx/conf.d/nginx_status.conf:/etc/nginx/conf.d/nginx_status.conf:ro
+    networks:
+      - proxy_net
+
+  # ─── PORTAINER ────────────────────────────────────────────────────────────
+  portainer:
+    image: portainer/portainer-ce:2.27.4
+    container_name: portainer
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    environment:
+      - VIRTUAL_HOST=portainer-${STUDENT_NAME}.${BASE_DOMAIN}
+      - VIRTUAL_PORT=9000
+    networks:
+      - proxy_net
+
+  # ─── PROMETHEUS ───────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v3.4.0
+    container_name: prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    environment:
+      - VIRTUAL_HOST=prometheus-${STUDENT_NAME}.${BASE_DOMAIN}
+      - VIRTUAL_PORT=9090
+    networks:
+      - proxy_net
+      - monitoring_net
+
+  # ─── NODE EXPORTER (métricas del host) ────────────────────────────────────
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    container_name: node-exporter
+    restart: unless-stopped
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/rootfs
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)
+    networks:
+      - monitoring_net
+
+  # ─── NGINX PROMETHEUS EXPORTER (métricas del proxy) ───────────────────────
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4
+    container_name: nginx-exporter
+    restart: unless-stopped
+    command:
+      - --nginx.scrape-uri=http://nginx-proxy/nginx_status
+    networks:
+      - proxy_net
+      - monitoring_net
+
+  # ─── GRAFANA ──────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:12.0.1
+    container_name: grafana
+    restart: unless-stopped
+    volumes:
+      - grafana_data:/var/lib/grafana
+    environment:
+      - VIRTUAL_HOST=grafana-${STUDENT_NAME}.${BASE_DOMAIN}
+      - VIRTUAL_PORT=3000
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    networks:
+      - proxy_net
+      - monitoring_net
+
+volumes:
+  vhost:
+  html:
+  portainer_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  proxy_net:
+    name: proxy_net
+    attachable: true
+  monitoring_net:
+    name: monitoring_net
+    internal: true

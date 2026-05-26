@@ -1,0 +1,14 @@
+services:
+  whoami:
+    image: traefik/whoami
+    container_name: whoami
+    restart: unless-stopped
+    environment:
+      - VIRTUAL_HOST=whoami-${STUDENT_NAME}.${BASE_DOMAIN}
+      - VIRTUAL_PORT=80
+    networks:
+      - proxy_net
+
+networks:
+  proxy_net:
+    external: true
